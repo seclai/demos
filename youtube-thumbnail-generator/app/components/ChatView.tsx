@@ -308,7 +308,7 @@ export function ChatView({
                   )}
                   {m.status === "cancelled" && (
                     <p className="mt-1 text-xs text-muted">
-                      Stopped before this reply was saved. The run may still have finished on Seclai.
+                      {m.error ?? "Stopped before this reply was saved. The run may still have finished on Seclai."}
                     </p>
                   )}
                 </div>

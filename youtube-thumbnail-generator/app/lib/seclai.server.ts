@@ -53,6 +53,20 @@ export function buildAgentInput(input: string, uploads: UploadInfo[]): string {
   return [describeUploads(uploads), input.trim()].filter(Boolean).join("\n\n");
 }
 
+/** What a cancelled reply shows, stored in its `error` column. */
+export function cancelledNote(reason: "not-sent" | "stopped" | "run-cancelled" | undefined): string | null {
+  switch (reason) {
+    case "not-sent":
+      return "Stopped before the request was sent. Nothing reached Seclai.";
+    case "stopped":
+      return "Stopped before this reply was saved. The run may still have finished on Seclai.";
+    case "run-cancelled":
+      return "The run was cancelled on Seclai.";
+    default:
+      return null;
+  }
+}
+
 /** The upload's session and role, from the params the composer sent with it. */
 function uploadTarget({ sessionId, kind }: UploadParams): { sessionId: string; kind: UploadKind } | null {
   if (!sessionId || (kind !== "headshot" && kind !== "style")) return null;
@@ -142,7 +156,7 @@ export function createAppSeclai({
           status: outcome.status,
           content: outcome.output,
           attachments: outcome.attachments,
-          error: outcome.error,
+          error: outcome.status === "cancelled" ? cancelledNote(outcome.reason) : outcome.error,
         });
       } catch (err) {
         // For example, the session was deleted while the run was going.

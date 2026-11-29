@@ -206,6 +206,37 @@ describe("seclai routes", () => {
     expect(api.downloadAgentRunAttachment).toHaveBeenCalledTimes(1);
   });
 
+  it("forwards a byte range and the API's 206", async () => {
+    await (await app.handle(post({ input: "hi", sessionId }), "alice", "run")).text();
+    api.downloadAgentRunAttachment.mockImplementation(
+      async () =>
+        new Response("png", {
+          status: 206,
+          headers: { "content-type": "image/png", "content-range": "bytes 0-2/10", "accept-ranges": "bytes" },
+        }),
+    );
+    const req = new Request(`${BASE}/download?runId=${RUN_ID}&attachmentId=a1`, { headers: { range: "bytes=0-2" } });
+    const res = await app.handle(req, "alice", "download");
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toBe("bytes 0-2/10");
+    expect(res.headers.get("accept-ranges")).toBe("bytes");
+    expect(api.downloadAgentRunAttachment.mock.calls[0]![2]).toMatchObject({ rangeStart: 0, rangeEnd: 2 });
+  });
+
+  it("stores a run cancelled on Seclai as cancelled, with why", async () => {
+    api.runStreamingAgent.mockImplementation(() =>
+      eventsOf(
+        { event: "init", data: { run_id: RUN_ID } },
+        { event: "done", data: { run_id: RUN_ID, status: "cancelled", output: "", attachments: [] } } as AgentRunEvent,
+      ),
+    );
+    await (await app.handle(post({ input: "hi", sessionId }), "alice", "run")).text();
+    expect(store.listMessages(sessionId)[1]).toMatchObject({
+      status: "cancelled",
+      error: "The run was cancelled on Seclai.",
+    });
+  });
+
   it("uploads into the owner's session, keeps a copy, and records the role", async () => {
     api.getAgentAttachmentReferences.mockResolvedValue({
       requires_uploads: false,
