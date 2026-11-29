@@ -2,7 +2,7 @@ import { MarkdownContent, MediaViewer, RunProgress, saveFiles, useAgentRun, type
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRevalidator } from "react-router";
 
-import { STOPPED_NOTE } from "~/lib/cancelled-note";
+import { canRetryCancelled, cancelledNote } from "~/lib/cancelled-note";
 import { DEFAULT_VARIANTS, expectedImageCount } from "~/lib/expected-images";
 import {
   API_BASE,
@@ -171,7 +171,8 @@ export function ChatView({
   const hasHeadshot = messages.some((m) => m.uploads.some((u) => u.kind === "headshot"));
   const running = run.status === "running";
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
-  // Resends the last message, after a reply that failed or was cancelled.
+  // Resends the last message, after a reply that failed, or was cancelled with
+  // no run left going on Seclai.
   const retry = lastUser && (
     <button
       type="button"
@@ -311,8 +312,8 @@ export function ChatView({
                   )}
                   {m.status === "cancelled" && (
                     <p className="mt-1 text-xs text-muted">
-                      {m.error ?? STOPPED_NOTE}
-                      {m.id === messages.at(-1)?.id && retry}
+                      {cancelledNote(m.cancelReason)}
+                      {m.id === messages.at(-1)?.id && canRetryCancelled(m.cancelReason) && retry}
                     </p>
                   )}
                 </div>

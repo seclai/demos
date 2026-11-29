@@ -4,6 +4,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  type CancelReason,
   type ChatMessage,
   type MessageStatus,
   type SessionSummary,
@@ -166,6 +167,7 @@ export function createStore(db: DatabaseSync) {
         status: (row.status as MessageStatus | null) ?? null,
         attachments: parseJson<StoredAttachment[]>(row.attachments_json, []),
         error: (row.error as string | null) ?? null,
+        cancelReason: (row.cancel_reason as CancelReason | null) ?? null,
         createdAt: Number(row.created_at),
       }));
     },
@@ -186,11 +188,12 @@ export function createStore(db: DatabaseSync) {
         content: string;
         attachments: StoredAttachment[];
         error: string | null;
+        cancelReason?: CancelReason | null;
       },
     ) {
       db.prepare(
-        `INSERT INTO messages (session_id, role, content, run_id, status, attachments_json, error, created_at)
-         VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO messages (session_id, role, content, run_id, status, attachments_json, error, cancel_reason, created_at)
+         VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         sessionId,
         m.content,
@@ -198,6 +201,7 @@ export function createStore(db: DatabaseSync) {
         m.status,
         JSON.stringify(m.attachments),
         m.error,
+        m.cancelReason ?? null,
         now(),
       );
       this.touchSession(sessionId);

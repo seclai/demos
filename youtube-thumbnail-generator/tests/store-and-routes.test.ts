@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import type { AgentRunEvent } from "@seclai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,6 +86,24 @@ describe("store", () => {
     expect(store.deleteSession("alice", s.id)).toEqual(["/tmp/x.jpg"]);
     expect(store.listMessages(s.id)).toEqual([]);
     expect(store.getOwnedUpload("alice", "u1")).toBeNull();
+  });
+
+  it("adds cancel_reason to a database made before it existed", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "thumbs-db-"));
+    const file = path.join(dir, "old.sqlite");
+    const old = new DatabaseSync(file);
+    old.exec(`CREATE TABLE messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
+      content TEXT NOT NULL DEFAULT '', upload_ids_json TEXT NOT NULL DEFAULT '[]', run_id TEXT,
+      status TEXT, attachments_json TEXT NOT NULL DEFAULT '[]', error TEXT, created_at INTEGER NOT NULL)`);
+    old.close();
+    const migrated = createStore(openDatabase(file));
+    const s = migrated.createSession("alice");
+    migrated.addAssistantMessage(s.id, {
+      runId: null, status: "cancelled", content: "", attachments: [], error: null, cancelReason: "not-sent",
+    });
+    expect(migrated.listMessages(s.id)[0]).toMatchObject({ cancelReason: "not-sent" });
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it("makes short titles", () => {
@@ -231,10 +250,7 @@ describe("seclai routes", () => {
       ),
     );
     await (await app.handle(post({ input: "hi", sessionId }), "alice", "run")).text();
-    expect(store.listMessages(sessionId)[1]).toMatchObject({
-      status: "cancelled",
-      error: "The run was cancelled on Seclai.",
-    });
+    expect(store.listMessages(sessionId)[1]).toMatchObject({ status: "cancelled", cancelReason: "run-cancelled", error: null });
   });
 
   it("uploads into the owner's session, keeps a copy, and records the role", async () => {

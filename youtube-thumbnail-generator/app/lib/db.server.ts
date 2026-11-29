@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS messages (
   status           TEXT,
   attachments_json TEXT NOT NULL DEFAULT '[]',
   error            TEXT,
+  cancel_reason    TEXT,
   created_at       INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS messages_session ON messages(session_id, id);
@@ -52,6 +53,9 @@ export function openDatabase(file: string): DatabaseSync {
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA);
+  // Added after the first release: a database made before then lacks it.
+  const columns = db.prepare("PRAGMA table_info(messages)").all().map((c) => c.name);
+  if (!columns.includes("cancel_reason")) db.exec("ALTER TABLE messages ADD COLUMN cancel_reason TEXT");
   return db;
 }
 

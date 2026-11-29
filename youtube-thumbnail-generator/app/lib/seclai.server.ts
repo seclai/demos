@@ -21,7 +21,6 @@ import { Readable } from "node:stream";
 
 import { createSeclaiHandlers, deny, type SeclaiLogger, type UploadParams } from "@seclai/handlers";
 
-import { cancelledNote } from "./cancelled-note";
 import { short } from "./log.server";
 import type { Store } from "./store.server";
 import type { UploadInfo, UploadKind } from "./types";
@@ -143,7 +142,8 @@ export function createAppSeclai({
           status: outcome.status,
           content: outcome.output,
           attachments: outcome.attachments,
-          error: outcome.status === "cancelled" ? cancelledNote(outcome.reason) : outcome.error,
+          error: outcome.error,
+          cancelReason: outcome.status === "cancelled" ? (outcome.reason ?? null) : null,
         });
       } catch (err) {
         // For example, the session was deleted while the run was going.
