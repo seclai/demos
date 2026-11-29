@@ -41,7 +41,6 @@ export interface ChatMessage {
   status: MessageStatus | null;
   attachments: StoredAttachment[];
   error: string | null;
-  /** Set on a cancelled reply; null on one saved before reasons were stored. */
   cancelReason: CancelReason | null;
   createdAt: number;
 }

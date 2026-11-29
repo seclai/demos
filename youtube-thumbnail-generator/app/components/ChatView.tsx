@@ -171,8 +171,6 @@ export function ChatView({
   const hasHeadshot = messages.some((m) => m.uploads.some((u) => u.kind === "headshot"));
   const running = run.status === "running";
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
-  // Resends the last message, after a reply that failed, or was cancelled with
-  // no run left going on Seclai.
   const retry = lastUser && (
     <button
       type="button"

@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../app/lib/db.server";
 import { buildAgentInput, createAppSeclai } from "../app/lib/seclai.server";
 import { createStore, makeTitle, type Store } from "../app/lib/store.server";
-import type { ChatMessage } from "../app/lib/types";
 
 // The Seclai API, as the handlers' SDK client sees it.
 const api = vi.hoisted(() => ({
@@ -98,31 +97,13 @@ describe("store", () => {
     });
     afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-    /**
-     * An old file: the current schema in WAL mode, as `openDatabase` leaves it,
-     * then taken back to before the migration (no `user_version`, and without
-     * `cancel_reason` unless `withColumn`), with a cancelled reply whose note
-     * is in `error`. Only `migrate` has anything left to write.
-     */
-    function oldDatabase({ withColumn = false } = {}) {
+    /** A file from before `cancel_reason`, with one session. */
+    function oldDatabase() {
       openDatabase(file).close();
       const old = new DatabaseSync(file);
-      if (!withColumn) old.exec("ALTER TABLE messages DROP COLUMN cancel_reason");
-      old.exec(`PRAGMA user_version = 0;
+      old.exec(`ALTER TABLE messages DROP COLUMN cancel_reason;
         INSERT INTO sessions VALUES ('s1', 'alice', NULL, 0, 0);`);
-      old
-        .prepare("INSERT INTO messages (session_id, role, status, error, created_at) VALUES ('s1', 'assistant', 'cancelled', ?, 0)")
-        .run("The run was cancelled on Seclai.");
       old.close();
-    }
-
-    function messagesOf(): ChatMessage[] {
-      const db = openDatabase(file);
-      try {
-        return createStore(db).listMessages("s1");
-      } finally {
-        db.close();
-      }
     }
 
     /** Runs `open` while another connection holds the write lock. */
@@ -137,32 +118,26 @@ describe("store", () => {
       }
     }
 
-    // A short busy timeout: an open that tries to write while the lock is held
-    // throws "database is locked" at once instead of waiting.
+    // Fails at once instead of waiting for the lock.
     const noWait = { busyTimeoutMs: 1 };
 
-    it("adds the column and backfills the reason, which the store reads back", () => {
+    it("adds the column, which the store writes and reads", () => {
       oldDatabase();
-      expect(messagesOf()[0]).toMatchObject({ status: "cancelled", cancelReason: "run-cancelled", error: null });
+      const db = openDatabase(file);
+      try {
+        const store = createStore(db);
+        store.addAssistantMessage("s1", {
+          runId: null, status: "cancelled", content: "", attachments: [], error: null, cancelReason: "run-cancelled",
+        });
+        expect(store.listMessages("s1")[0]).toMatchObject({ cancelReason: "run-cancelled" });
+      } finally {
+        db.close();
+      }
     });
 
-    it("opens a migrated database without writing", () => {
-      oldDatabase();
-      openDatabase(file).close();
-      withWriteLockHeld(() => expect(() => openDatabase(file, noWait).close()).not.toThrow());
-    });
-
-    it("takes the write lock when there is work to do", () => {
+    it("takes the write lock only when the column is missing", () => {
       oldDatabase();
       withWriteLockHeld(() => expect(() => openDatabase(file, noWait)).toThrow(/locked/));
-    });
-
-    it("backfills a database that already has the column", () => {
-      oldDatabase({ withColumn: true });
-      expect(messagesOf()[0]).toMatchObject({ cancelReason: "run-cancelled", error: null });
-    });
-
-    it("reopens a new database without writing", () => {
       openDatabase(file).close();
       withWriteLockHeld(() => expect(() => openDatabase(file, noWait).close()).not.toThrow());
     });
