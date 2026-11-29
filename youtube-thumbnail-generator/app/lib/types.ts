@@ -1,5 +1,6 @@
 // Shapes shared by the server and the browser.
 
+import type { RunOutcome } from "@seclai/handlers";
 import { createEndpoints } from "@seclai/react";
 
 export type UploadKind = "headshot" | "style";
@@ -28,6 +29,9 @@ export interface StoredAttachment {
 
 export type MessageStatus = "completed" | "failed" | "cancelled";
 
+/** Why a cancelled reply ended, from `@seclai/handlers`. */
+export type CancelReason = NonNullable<RunOutcome["reason"]>;
+
 export interface ChatMessage {
   id: number;
   role: "user" | "assistant";
@@ -37,6 +41,7 @@ export interface ChatMessage {
   status: MessageStatus | null;
   attachments: StoredAttachment[];
   error: string | null;
+  cancelReason: CancelReason | null;
   createdAt: number;
 }
 

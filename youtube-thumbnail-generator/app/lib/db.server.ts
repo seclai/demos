@@ -42,17 +42,43 @@ CREATE TABLE IF NOT EXISTS messages (
   status           TEXT,
   attachments_json TEXT NOT NULL DEFAULT '[]',
   error            TEXT,
+  cancel_reason    TEXT,
   created_at       INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS messages_session ON messages(session_id, id);
 CREATE INDEX IF NOT EXISTS messages_run ON messages(run_id);
 `;
 
-export function openDatabase(file: string): DatabaseSync {
-  const db = new DatabaseSync(file);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
-  db.exec(SCHEMA);
-  return db;
+export function openDatabase(file: string, { busyTimeoutMs = 5000 }: { busyTimeoutMs?: number } = {}): DatabaseSync {
+  // Wait for another process's write lock instead of failing.
+  const db = new DatabaseSync(file, { timeout: busyTimeoutMs });
+  try {
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+    db.exec(SCHEMA);
+    migrate(db);
+    return db;
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+}
+
+function hasCancelReason(db: DatabaseSync): boolean {
+  return db.prepare("PRAGMA table_info(messages)").all().some((c) => c.name === "cancel_reason");
+}
+
+/** Adds `cancel_reason` to a database made before it existed. */
+function migrate(db: DatabaseSync) {
+  if (hasCancelReason(db)) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (!hasCancelReason(db)) db.exec("ALTER TABLE messages ADD COLUMN cancel_reason TEXT");
+    db.exec("COMMIT");
+  } catch (err) {
+    // SQLite may have rolled back already.
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 let instance: DatabaseSync | null = null;

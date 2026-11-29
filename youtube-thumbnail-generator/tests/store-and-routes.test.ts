@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import type { AgentRunEvent } from "@seclai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,6 +86,61 @@ describe("store", () => {
     expect(store.deleteSession("alice", s.id)).toEqual(["/tmp/x.jpg"]);
     expect(store.listMessages(s.id)).toEqual([]);
     expect(store.getOwnedUpload("alice", "u1")).toBeNull();
+  });
+
+  describe("cancel_reason migration", () => {
+    let dir: string;
+    let file: string;
+    beforeEach(() => {
+      dir = mkdtempSync(path.join(tmpdir(), "thumbs-db-"));
+      file = path.join(dir, "old.sqlite");
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    /** A file from before `cancel_reason`, with one session. */
+    function oldDatabase() {
+      openDatabase(file).close();
+      const old = new DatabaseSync(file);
+      old.exec(`ALTER TABLE messages DROP COLUMN cancel_reason;
+        INSERT INTO sessions VALUES ('s1', 'alice', NULL, 0, 0);`);
+      old.close();
+    }
+
+    /** Runs `open` while another connection holds the write lock. */
+    function withWriteLockHeld(open: () => void) {
+      const writer = new DatabaseSync(file);
+      writer.exec("BEGIN IMMEDIATE");
+      try {
+        open();
+      } finally {
+        writer.exec("ROLLBACK");
+        writer.close();
+      }
+    }
+
+    // Fails at once instead of waiting for the lock.
+    const noWait = { busyTimeoutMs: 1 };
+
+    it("adds the column, which the store writes and reads", () => {
+      oldDatabase();
+      const db = openDatabase(file);
+      try {
+        const store = createStore(db);
+        store.addAssistantMessage("s1", {
+          runId: null, status: "cancelled", content: "", attachments: [], error: null, cancelReason: "run-cancelled",
+        });
+        expect(store.listMessages("s1")[0]).toMatchObject({ cancelReason: "run-cancelled" });
+      } finally {
+        db.close();
+      }
+    });
+
+    it("takes the write lock only when the column is missing", () => {
+      oldDatabase();
+      withWriteLockHeld(() => expect(() => openDatabase(file, noWait)).toThrow(/locked/));
+      openDatabase(file).close();
+      withWriteLockHeld(() => expect(() => openDatabase(file, noWait).close()).not.toThrow());
+    });
   });
 
   it("makes short titles", () => {
@@ -204,6 +260,34 @@ describe("seclai routes", () => {
     expect((await app.handle(new Request(url), "alice", "download")).status).toBe(200);
     expect((await app.handle(new Request(url), "bob", "download")).status).toBe(404);
     expect(api.downloadAgentRunAttachment).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards a byte range and the API's 206", async () => {
+    await (await app.handle(post({ input: "hi", sessionId }), "alice", "run")).text();
+    api.downloadAgentRunAttachment.mockImplementation(
+      async () =>
+        new Response("png", {
+          status: 206,
+          headers: { "content-type": "image/png", "content-range": "bytes 0-2/10", "accept-ranges": "bytes" },
+        }),
+    );
+    const req = new Request(`${BASE}/download?runId=${RUN_ID}&attachmentId=a1`, { headers: { range: "bytes=0-2" } });
+    const res = await app.handle(req, "alice", "download");
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toBe("bytes 0-2/10");
+    expect(res.headers.get("accept-ranges")).toBe("bytes");
+    expect(api.downloadAgentRunAttachment.mock.calls[0]![2]).toMatchObject({ rangeStart: 0, rangeEnd: 2 });
+  });
+
+  it("stores a run cancelled on Seclai as cancelled, with why", async () => {
+    api.runStreamingAgent.mockImplementation(() =>
+      eventsOf(
+        { event: "init", data: { run_id: RUN_ID } },
+        { event: "done", data: { run_id: RUN_ID, status: "cancelled", output: "", attachments: [] } } as AgentRunEvent,
+      ),
+    );
+    await (await app.handle(post({ input: "hi", sessionId }), "alice", "run")).text();
+    expect(store.listMessages(sessionId)[1]).toMatchObject({ status: "cancelled", cancelReason: "run-cancelled", error: null });
   });
 
   it("uploads into the owner's session, keeps a copy, and records the role", async () => {

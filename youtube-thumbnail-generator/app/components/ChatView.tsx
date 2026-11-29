@@ -2,6 +2,7 @@ import { MarkdownContent, MediaViewer, RunProgress, saveFiles, useAgentRun, type
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRevalidator } from "react-router";
 
+import { canRetryCancelled, cancelledNote } from "~/lib/cancelled-note";
 import { DEFAULT_VARIANTS, expectedImageCount } from "~/lib/expected-images";
 import {
   API_BASE,
@@ -170,6 +171,16 @@ export function ChatView({
   const hasHeadshot = messages.some((m) => m.uploads.some((u) => u.kind === "headshot"));
   const running = run.status === "running";
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const retry = lastUser && (
+    <button
+      type="button"
+      disabled={running}
+      onClick={() => send({ input: lastUser.content, uploads: lastUser.uploads })}
+      className="ml-2 font-medium underline"
+    >
+      Retry
+    </button>
+  );
 
   // A run whose browser went away (another session, "continue in background", a
   // closed tab) keeps going, and the server saves its reply when it finishes.
@@ -294,21 +305,13 @@ export function ChatView({
                   {m.status === "failed" && (
                     <div className="mt-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
                       {m.error ?? "The run failed."}
-                      {lastUser && m.id === messages.at(-1)?.id && (
-                        <button
-                          type="button"
-                          disabled={running}
-                          onClick={() => send({ input: lastUser.content, uploads: lastUser.uploads })}
-                          className="ml-2 font-medium underline"
-                        >
-                          Retry
-                        </button>
-                      )}
+                      {m.id === messages.at(-1)?.id && retry}
                     </div>
                   )}
                   {m.status === "cancelled" && (
                     <p className="mt-1 text-xs text-muted">
-                      Stopped before this reply was saved. The run may still have finished on Seclai.
+                      {cancelledNote(m.cancelReason)}
+                      {m.id === messages.at(-1)?.id && canRetryCancelled(m.cancelReason) && retry}
                     </p>
                   )}
                 </div>

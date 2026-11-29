@@ -143,6 +143,7 @@ export function createAppSeclai({
           content: outcome.output,
           attachments: outcome.attachments,
           error: outcome.error,
+          cancelReason: outcome.status === "cancelled" ? (outcome.reason ?? null) : null,
         });
       } catch (err) {
         // For example, the session was deleted while the run was going.
