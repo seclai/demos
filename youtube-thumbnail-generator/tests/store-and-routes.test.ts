@@ -88,7 +88,7 @@ describe("store", () => {
     expect(store.getOwnedUpload("alice", "u1")).toBeNull();
   });
 
-  it("adds cancel_reason to a database made before it existed", () => {
+  it("adds cancel_reason to a database made before it existed, and backfills it", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "thumbs-db-"));
     const file = path.join(dir, "old.sqlite");
     const old = new DatabaseSync(file);
@@ -96,14 +96,21 @@ describe("store", () => {
       id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
       content TEXT NOT NULL DEFAULT '', upload_ids_json TEXT NOT NULL DEFAULT '[]', run_id TEXT,
       status TEXT, attachments_json TEXT NOT NULL DEFAULT '[]', error TEXT, created_at INTEGER NOT NULL)`);
+    old.prepare(
+      "INSERT INTO messages (session_id, role, status, error, created_at) VALUES ('s', 'assistant', 'cancelled', ?, 0)",
+    ).run("The run was cancelled on Seclai.");
     old.close();
-    const migrated = createStore(openDatabase(file));
-    const s = migrated.createSession("alice");
-    migrated.addAssistantMessage(s.id, {
-      runId: null, status: "cancelled", content: "", attachments: [], error: null, cancelReason: "not-sent",
-    });
-    expect(migrated.listMessages(s.id)[0]).toMatchObject({ cancelReason: "not-sent" });
-    rmSync(dir, { recursive: true, force: true });
+    let db: DatabaseSync | undefined;
+    try {
+      db = openDatabase(file);
+      const row = db.prepare("SELECT cancel_reason, error FROM messages").get();
+      expect(row).toEqual({ cancel_reason: "run-cancelled", error: null });
+      // Opening it again finds the column and changes nothing.
+      openDatabase(file).close();
+    } finally {
+      db?.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("makes short titles", () => {

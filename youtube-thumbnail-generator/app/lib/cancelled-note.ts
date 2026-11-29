@@ -28,6 +28,12 @@ export function cancelledNote(reason: CancelReason | null): string {
  * Whether Retry is safe: only when no run is still going on Seclai. After
  * `stopped` the first run may still be generating (and billing), so a retry
  * would start a second one.
+ *
+ * This app turns on `keepReadingAfterDisconnect`, so with it the handlers
+ * never report `stopped` or `not-sent`: when the user clicks Stop or leaves,
+ * the run is still read to the end and its real reply saved. In practice only
+ * `run-cancelled` reaches the chat, and a null reason only on a reply saved
+ * by an older version of this app.
  */
 export function canRetryCancelled(reason: CancelReason | null): boolean {
   return reason === "not-sent" || reason === "run-cancelled";
