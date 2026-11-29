@@ -21,6 +21,7 @@ import { Readable } from "node:stream";
 
 import { createSeclaiHandlers, deny, type SeclaiLogger, type UploadParams } from "@seclai/handlers";
 
+import { cancelledNote } from "./cancelled-note";
 import { short } from "./log.server";
 import type { Store } from "./store.server";
 import type { UploadInfo, UploadKind } from "./types";
@@ -51,20 +52,6 @@ export function describeUploads(uploads: UploadInfo[]): string {
 
 export function buildAgentInput(input: string, uploads: UploadInfo[]): string {
   return [describeUploads(uploads), input.trim()].filter(Boolean).join("\n\n");
-}
-
-/** What a cancelled reply shows, stored in its `error` column. */
-export function cancelledNote(reason: "not-sent" | "stopped" | "run-cancelled" | undefined): string | null {
-  switch (reason) {
-    case "not-sent":
-      return "Stopped before the request was sent. Nothing reached Seclai.";
-    case "stopped":
-      return "Stopped before this reply was saved. The run may still have finished on Seclai.";
-    case "run-cancelled":
-      return "The run was cancelled on Seclai.";
-    default:
-      return null;
-  }
 }
 
 /** The upload's session and role, from the params the composer sent with it. */
