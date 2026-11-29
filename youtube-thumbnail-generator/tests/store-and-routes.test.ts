@@ -90,10 +90,6 @@ describe("store", () => {
   });
 
   describe("cancel_reason migration", () => {
-    const OLD_MESSAGES = `CREATE TABLE messages (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
-      content TEXT NOT NULL DEFAULT '', upload_ids_json TEXT NOT NULL DEFAULT '[]', run_id TEXT,
-      status TEXT, attachments_json TEXT NOT NULL DEFAULT '[]', error TEXT, created_at INTEGER NOT NULL)`;
     let dir: string;
     let file: string;
     beforeEach(() => {
@@ -102,13 +98,18 @@ describe("store", () => {
     });
     afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-    /** An old file: a session, and a cancelled reply with its note in `error`. */
-    function oldDatabase(extraSql = "") {
+    /**
+     * An old file: the current schema in WAL mode, as `openDatabase` leaves it,
+     * then taken back to before the migration (no `user_version`, and without
+     * `cancel_reason` unless `withColumn`), with a cancelled reply whose note
+     * is in `error`. Only `migrate` has anything left to write.
+     */
+    function oldDatabase({ withColumn = false } = {}) {
+      openDatabase(file).close();
       const old = new DatabaseSync(file);
-      old.exec(`CREATE TABLE sessions (
-        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-        INSERT INTO sessions VALUES ('s1', 'alice', NULL, 0, 0);
-        ${OLD_MESSAGES}; ${extraSql}`);
+      if (!withColumn) old.exec("ALTER TABLE messages DROP COLUMN cancel_reason");
+      old.exec(`PRAGMA user_version = 0;
+        INSERT INTO sessions VALUES ('s1', 'alice', NULL, 0, 0);`);
       old
         .prepare("INSERT INTO messages (session_id, role, status, error, created_at) VALUES ('s1', 'assistant', 'cancelled', ?, 0)")
         .run("The run was cancelled on Seclai.");
@@ -157,7 +158,7 @@ describe("store", () => {
     });
 
     it("backfills a database that already has the column", () => {
-      oldDatabase("ALTER TABLE messages ADD COLUMN cancel_reason TEXT;");
+      oldDatabase({ withColumn: true });
       expect(messagesOf()[0]).toMatchObject({ cancelReason: "run-cancelled", error: null });
     });
 
