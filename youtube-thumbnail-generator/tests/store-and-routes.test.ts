@@ -124,11 +124,36 @@ describe("store", () => {
       }
     }
 
+    /** Runs `open` while another connection holds the write lock. */
+    function withWriteLockHeld(open: () => void) {
+      const writer = new DatabaseSync(file);
+      writer.exec("BEGIN IMMEDIATE");
+      try {
+        open();
+      } finally {
+        writer.exec("ROLLBACK");
+        writer.close();
+      }
+    }
+
+    // A short busy timeout: an open that tries to write while the lock is held
+    // throws "database is locked" at once instead of waiting.
+    const noWait = { busyTimeoutMs: 1 };
+
     it("adds the column and backfills the reason, which the store reads back", () => {
       oldDatabase();
       expect(messagesOf()[0]).toMatchObject({ status: "cancelled", cancelReason: "run-cancelled", error: null });
-      // Opening it again finds nothing to do.
-      expect(messagesOf()[0]).toMatchObject({ cancelReason: "run-cancelled" });
+    });
+
+    it("opens a migrated database without writing", () => {
+      oldDatabase();
+      openDatabase(file).close();
+      withWriteLockHeld(() => expect(() => openDatabase(file, noWait).close()).not.toThrow());
+    });
+
+    it("takes the write lock when there is work to do", () => {
+      oldDatabase();
+      withWriteLockHeld(() => expect(() => openDatabase(file, noWait)).toThrow(/locked/));
     });
 
     it("backfills a database that already has the column", () => {
@@ -136,18 +161,9 @@ describe("store", () => {
       expect(messagesOf()[0]).toMatchObject({ cancelReason: "run-cancelled", error: null });
     });
 
-    it("opens an up-to-date database without waiting for the write lock", () => {
+    it("reopens a new database without writing", () => {
       openDatabase(file).close();
-      const writer = new DatabaseSync(file);
-      writer.exec("BEGIN IMMEDIATE");
-      try {
-        const started = Date.now();
-        openDatabase(file).close();
-        expect(Date.now() - started).toBeLessThan(1000);
-      } finally {
-        writer.exec("ROLLBACK");
-        writer.close();
-      }
+      withWriteLockHeld(() => expect(() => openDatabase(file, noWait).close()).not.toThrow());
     });
   });
 
