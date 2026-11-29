@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../app/lib/db.server";
 import { buildAgentInput, createAppSeclai } from "../app/lib/seclai.server";
 import { createStore, makeTitle, type Store } from "../app/lib/store.server";
+import type { ChatMessage } from "../app/lib/types";
 
 // The Seclai API, as the handlers' SDK client sees it.
 const api = vi.hoisted(() => ({
@@ -88,29 +89,66 @@ describe("store", () => {
     expect(store.getOwnedUpload("alice", "u1")).toBeNull();
   });
 
-  it("adds cancel_reason to a database made before it existed, and backfills it", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "thumbs-db-"));
-    const file = path.join(dir, "old.sqlite");
-    const old = new DatabaseSync(file);
-    old.exec(`CREATE TABLE messages (
+  describe("cancel_reason migration", () => {
+    const OLD_MESSAGES = `CREATE TABLE messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
       content TEXT NOT NULL DEFAULT '', upload_ids_json TEXT NOT NULL DEFAULT '[]', run_id TEXT,
-      status TEXT, attachments_json TEXT NOT NULL DEFAULT '[]', error TEXT, created_at INTEGER NOT NULL)`);
-    old.prepare(
-      "INSERT INTO messages (session_id, role, status, error, created_at) VALUES ('s', 'assistant', 'cancelled', ?, 0)",
-    ).run("The run was cancelled on Seclai.");
-    old.close();
-    let db: DatabaseSync | undefined;
-    try {
-      db = openDatabase(file);
-      const row = db.prepare("SELECT cancel_reason, error FROM messages").get();
-      expect(row).toEqual({ cancel_reason: "run-cancelled", error: null });
-      // Opening it again finds the column and changes nothing.
-      openDatabase(file).close();
-    } finally {
-      db?.close();
-      rmSync(dir, { recursive: true, force: true });
+      status TEXT, attachments_json TEXT NOT NULL DEFAULT '[]', error TEXT, created_at INTEGER NOT NULL)`;
+    let dir: string;
+    let file: string;
+    beforeEach(() => {
+      dir = mkdtempSync(path.join(tmpdir(), "thumbs-db-"));
+      file = path.join(dir, "old.sqlite");
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    /** An old file: a session, and a cancelled reply with its note in `error`. */
+    function oldDatabase(extraSql = "") {
+      const old = new DatabaseSync(file);
+      old.exec(`CREATE TABLE sessions (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+        INSERT INTO sessions VALUES ('s1', 'alice', NULL, 0, 0);
+        ${OLD_MESSAGES}; ${extraSql}`);
+      old
+        .prepare("INSERT INTO messages (session_id, role, status, error, created_at) VALUES ('s1', 'assistant', 'cancelled', ?, 0)")
+        .run("The run was cancelled on Seclai.");
+      old.close();
     }
+
+    function messagesOf(): ChatMessage[] {
+      const db = openDatabase(file);
+      try {
+        return createStore(db).listMessages("s1");
+      } finally {
+        db.close();
+      }
+    }
+
+    it("adds the column and backfills the reason, which the store reads back", () => {
+      oldDatabase();
+      expect(messagesOf()[0]).toMatchObject({ status: "cancelled", cancelReason: "run-cancelled", error: null });
+      // Opening it again finds nothing to do.
+      expect(messagesOf()[0]).toMatchObject({ cancelReason: "run-cancelled" });
+    });
+
+    it("backfills a database that already has the column", () => {
+      oldDatabase("ALTER TABLE messages ADD COLUMN cancel_reason TEXT;");
+      expect(messagesOf()[0]).toMatchObject({ cancelReason: "run-cancelled", error: null });
+    });
+
+    it("opens an up-to-date database without waiting for the write lock", () => {
+      openDatabase(file).close();
+      const writer = new DatabaseSync(file);
+      writer.exec("BEGIN IMMEDIATE");
+      try {
+        const started = Date.now();
+        openDatabase(file).close();
+        expect(Date.now() - started).toBeLessThan(1000);
+      } finally {
+        writer.exec("ROLLBACK");
+        writer.close();
+      }
+    });
   });
 
   it("makes short titles", () => {

@@ -57,35 +57,60 @@ const OLD_CANCEL_TEXT: Record<string, string> = {
 };
 
 export function openDatabase(file: string): DatabaseSync {
-  const db = new DatabaseSync(file);
-  // busy_timeout: another process migrating the same file holds the write lock
-  // briefly; wait for it rather than fail.
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-  db.exec(SCHEMA);
-  addCancelReason(db);
-  return db;
+  // timeout: another process may hold the write lock briefly, switching a new
+  // file to WAL or migrating it; wait for it rather than fail. Set on open, so
+  // it covers the pragmas below too.
+  const db = new DatabaseSync(file, { timeout: 5000 });
+  try {
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+    db.exec(SCHEMA);
+    addCancelReason(db);
+    return db;
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+}
+
+const OLD_CANCEL_ROWS = `status = 'cancelled' AND cancel_reason IS NULL AND error IN (${Object.values(OLD_CANCEL_TEXT)
+  .map(() => "?")
+  .join(", ")})`;
+
+function cancelReasonWork(db: DatabaseSync): { addColumn: boolean; backfill: boolean } {
+  const columns = db.prepare("PRAGMA table_info(messages)").all().map((c) => c.name);
+  if (!columns.includes("cancel_reason")) return { addColumn: true, backfill: true };
+  const stale = db.prepare(`SELECT 1 FROM messages WHERE ${OLD_CANCEL_ROWS} LIMIT 1`).get(...Object.values(OLD_CANCEL_TEXT));
+  return { addColumn: false, backfill: !!stale };
 }
 
 /**
  * `cancel_reason` was added after the first release. A database made before
  * then gets the column, and replies that stored the reason's text in `error`
- * get the reason back. Inside one write transaction, so two processes opening
- * the same old file don't both add it.
+ * get the reason back: on every open, since a database may have gained the
+ * column before the backfill existed.
+ *
+ * Checked first without a lock, so an up-to-date database (even a read-only
+ * one) opens without writing. When there is work, it runs in one write
+ * transaction and is checked again inside it, so two processes opening the
+ * same old file don't both add the column.
  */
 function addCancelReason(db: DatabaseSync) {
+  if (!Object.values(cancelReasonWork(db)).some(Boolean)) return;
   db.exec("BEGIN IMMEDIATE");
   try {
-    const columns = db.prepare("PRAGMA table_info(messages)").all().map((c) => c.name);
-    if (!columns.includes("cancel_reason")) {
-      db.exec("ALTER TABLE messages ADD COLUMN cancel_reason TEXT");
+    const work = cancelReasonWork(db);
+    if (work.addColumn) db.exec("ALTER TABLE messages ADD COLUMN cancel_reason TEXT");
+    if (work.backfill) {
       const backfill = db.prepare(
-        "UPDATE messages SET cancel_reason = ?, error = NULL WHERE status = 'cancelled' AND error = ?",
+        "UPDATE messages SET cancel_reason = ?, error = NULL WHERE status = 'cancelled' AND cancel_reason IS NULL AND error = ?",
       );
       for (const [reason, text] of Object.entries(OLD_CANCEL_TEXT)) backfill.run(reason, text);
     }
     db.exec("COMMIT");
   } catch (err) {
-    db.exec("ROLLBACK");
+    // SQLite may already have rolled back itself (a full disk, an I/O error);
+    // a second ROLLBACK would then throw and hide the real error.
+    if (db.isTransaction) db.exec("ROLLBACK");
     throw err;
   }
 }
