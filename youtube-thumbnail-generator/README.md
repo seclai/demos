@@ -62,9 +62,9 @@ Without a flag, the script changes nothing. It prints what it would change.
 
 ## Customizing the agent
 
-[agents/youtube-thumbnail-chat.json](agents/youtube-thumbnail-chat.json) is an export of the gallery agent; the app needs no changes to it. The `memory_bank_id` in the export is a placeholder. When you import the file, bind it to a **conversation** memory bank.
+Edit your own agent: the one `npm run setup -- --create` made (its id is `SECLAI_AGENT_ID` in `.env`), or one you created in the Seclai app from **Agents → New → gallery → "YouTube thumbnail"**. Change it in the Seclai app, or export it, edit the file and import it again. The app needs no changes to work with the gallery agent.
 
-Other knobs on the `design` step:
+Knobs on the `design` step (**Design the images**):
 - **Variants per reply.** The instructions default to 4. Raise `max_generation_calls_per_run` and `max_generation_credits_per_run` along with it. `DEFAULT_VARIANTS` in [app/lib/expected-images.ts](app/lib/expected-images.ts) is the first-turn placeholder count. Later turns follow the streamed numbered list, a count the user asked for, or the previous reply's count. A plain "undo that" shows none, because the agent replies to it without making an image.
 - **Channel style.** Add your colours, typeface style or a fixed title position to the system instructions.
 - **Public figures.** The "Public figures and other brands" policy only records. Switch it to enforce to block such requests.
