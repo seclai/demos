@@ -7,6 +7,10 @@ Start a design session and upload a headshot. You can also add one or two thumbn
 
 The app keeps every session. Go back to an earlier one from the sidebar and pick up where you left off.
 
+![A new session: the headshot and style reference are attached, and the agent's steps stream in while placeholder cards wait for the images](docs/example-interaction-1.png)
+
+![Refining a design: "I like 1 best, but can you make the background like the style reference image?" and the agent's updated thumbnail](docs/example-interaction-2.png)
+
 ## Tech stack
 
 - **React Router 8** (framework mode, SSR). It is the React successor of Remix. Remix 3 dropped React, and `@seclai/react` needs React.
@@ -40,11 +44,15 @@ The app keeps every session. Go back to an earlier one from the sidebar and pick
 ```sh
 npm install
 cp .env.example .env            # add SECLAI_API_KEY
-npm run setup -- --create       # creates the agent from the gallery and saves
-                                # SECLAI_AGENT_ID and a SESSION_SECRET to .env
-npm run setup                   # checks the agent; should report it's ready
+npm run setup -- --create       # creates the agent from the gallery, saves
+                                # SECLAI_AGENT_ID and a SESSION_SECRET to .env,
+                                # and checks that the agent is ready
 npm run dev                     # http://localhost:5173
 ```
+
+![npm run setup -- --create: the agent is created from the gallery template, saved to .env and checked](docs/npm-setup.png)
+
+Run `npm run setup` without a flag at any time to check the agent again.
 
 **Already have the agent** (from the Seclai app: **Agents → New → gallery → "YouTube thumbnail"**)? Put its id in `.env` and run `npm run setup -- --apply` instead of `--create`.
 
@@ -79,7 +87,9 @@ Knobs on the `design` step (**Design the images**). The numbers below are the ga
 
 ## What it costs
 
-The agent caps each reply's image generation. The gallery template's defaults are **6 image generations and 3,000 credits**; the `design` step's `max_generation_calls_per_run` and `max_generation_credits_per_run` hold your agent's actual caps. Text and uploads are a small part of the cost. Check a run's cost in the Seclai dashboard.
+The agent caps each reply's image generation. The gallery template's defaults are **6 image generations and 3,000 credits**; the `design` step's `max_generation_calls_per_run` and `max_generation_credits_per_run` hold your agent's actual caps. Text and uploads are a small part of the cost. Check a run's cost in the Seclai dashboard. A run's trace shows its metadata, the input the app sent, and each step's duration and credits:
+
+![A run's trace in the Seclai dashboard: session_id metadata, the two uploads, the agent input, and the four steps with their credits](docs/agent-trace.png)
 
 ## Limitations
 
@@ -102,6 +112,10 @@ INFO  [seclai] step run_id=8b1d07aa-… step="Design the images" message="Prompt
 INFO  [seclai] first token run_id=8b1d07aa-… ms=21300
 INFO  [seclai] run done run_id=8b1d07aa-… status=completed attachments=4 tokens=201 ms=74900
 ```
+
+Two uploads and two runs, the second one a refinement, look like this in `npm run dev`:
+
+![Server log of npm run dev: two uploads, then two runs with their steps, first token, completion and image downloads](docs/server-log.png)
 
 A run that finishes with no streamed tokens logs a warning, because it usually means the agent was made from an older version of the gallery template. Set `LOG_LEVEL=debug` to also see every event, token and keepalive.
 
