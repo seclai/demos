@@ -62,15 +62,18 @@ Without a flag, the script changes nothing. It prints what it would change.
 
 ## Customizing the agent
 
-Edit your own agent: the one `npm run setup -- --create` made (its id is `SECLAI_AGENT_ID` in `.env`), or one you created in the Seclai app from **Agents → New → gallery → "YouTube thumbnail"**. Changing it in the Seclai app is simplest: the app needs no changes to work with the gallery agent, and keeps using the same agent.
+Edit your own agent: the one `npm run setup -- --create` made (its id is `SECLAI_AGENT_ID` in `.env`), or one you created in the Seclai app from **Agents → New → gallery → "YouTube thumbnail"**. Changing it in the Seclai app is simplest, because the app keeps using the same agent and nothing else needs updating.
 
 You can also export the agent, edit the file and import it. Importing creates a **new** agent, so:
 1. Bind both chat-turn steps (**Record the request** and **Record the images**) to a **conversation** memory bank. Without one, the agent forgets earlier replies, and "I like 3" or edits of earlier images stop working.
 2. Put the new agent's id in `.env` as `SECLAI_AGENT_ID`.
 3. Run `npm run setup -- --apply`, which declares `session_id` on the trigger if it's missing.
+4. Restart the app. It reads `SECLAI_AGENT_ID` once at startup.
+
+If the new agent uses a different memory bank, sessions made with the old agent lose their memory: reopening one and saying "I like 3" no longer works. Start a new session instead.
 
 Knobs on the `design` step (**Design the images**). The numbers below are the gallery template's defaults when this was written; your agent's `design` step has the current values.
-- **Variants per reply.** The instructions default to 4. Raise the image caps, `max_generation_calls_per_run` and `max_generation_credits_per_run`, along with it. `DEFAULT_VARIANTS` in [app/lib/expected-images.ts](app/lib/expected-images.ts) is the first-turn placeholder count. Later turns follow the streamed numbered list, a count the user asked for, or the previous reply's count. A plain "undo that" shows none, because the agent replies to it without making an image.
+- **Variants per reply.** The instructions default to 4. Raise the image caps, `max_generation_calls_per_run` and `max_generation_credits_per_run`, along with it. `DEFAULT_VARIANTS` in [app/lib/expected-images.ts](app/lib/expected-images.ts) is the first-turn placeholder count, and `MAX_VARIANTS` (6, the template's call cap) limits how many placeholders the app shows: raise it with the caps. Later turns follow the streamed numbered list, a count the user asked for, or the previous reply's count. A plain "undo that" shows none, because the agent replies to it without making an image.
 - **Channel style.** Add your colours, typeface style or a fixed title position to the system instructions.
 - **Public figures.** The "Public figures and other brands" policy only records. Switch it to enforce to block such requests.
 
