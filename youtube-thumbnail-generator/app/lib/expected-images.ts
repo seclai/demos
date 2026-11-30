@@ -15,7 +15,7 @@ export const DEFAULT_VARIANTS = 4;
 /** The agent's per-reply cap on image generations. */
 export const MAX_VARIANTS = 6;
 
-// Number words up to twelve, so raising MAX_VARIANTS is enough; clamp() caps them.
+// Number words up to twelve, so raising MAX_VARIANTS up to 12 is enough; clamp() caps them.
 const WORDS: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
   seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
@@ -44,9 +44,16 @@ export function countListedImages(text: string): number {
   return text.split("\n").filter((line) => /^\s*\d+[.)]\s+\S/.test(line)).length;
 }
 
+// The video title isn't a request: "Title: Ten Ideas for Small Kitchens" or
+// "An Image Editor in Rust" would otherwise read as a count. Drop the title
+// (from "Title:" to the end of its sentence or line) and anything in double
+// quotes before looking for one.
+const TITLE = /\btitle\s*:[^\n]*?(?:[.!?](?=\s)|$)/gim;
+const QUOTED = /"[^"\n]*"|“[^”\n]*”/g;
+
 /** A count the user asked for in their message, if any. */
 export function askedCount(input: string): number | null {
-  const m = ASKED.exec(input);
+  const m = ASKED.exec(input.replace(TITLE, " ").replace(QUOTED, " "));
   if (!m) return null;
   const raw = m[1].toLowerCase();
   const n = /^\d+$/.test(raw) ? Number(raw) : WORDS[raw];

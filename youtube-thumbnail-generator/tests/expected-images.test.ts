@@ -37,6 +37,15 @@ describe("expectedImageCount", () => {
   it("ignores numbers that aren't counts", () => {
     expect(askedCount("Title: I built a generator in 15 minutes")).toBeNull();
     expect(askedCount("I like image 3 best")).toBeNull();
+  });
+
+  it("ignores counts inside the video title", () => {
+    expect(askedCount("Title: Ten Ideas for Small Kitchens")).toBeNull();
+    expect(askedCount("Title: 5 Thumbnail Mistakes Beginners Make. Bold red text.")).toBeNull();
+    expect(askedCount("Title: An Image Editor in Rust")).toBeNull();
+    expect(askedCount('My video is "Seven Design Mistakes", dark background')).toBeNull();
+    expect(askedCount("Title: Ten Ideas for Small Kitchens. Give me 2 versions.")).toBe(2);
+    expect(askedCount("Title: A Design System\ngive me three options")).toBe(3);
     expect(countListedImages("Version 2 is better")).toBe(0);
   });
 
