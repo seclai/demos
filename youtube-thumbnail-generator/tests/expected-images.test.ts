@@ -31,6 +31,7 @@ describe("expectedImageCount", () => {
 
   it("caps at the agent's limit of 6", () => {
     expect(askedCount("make 12 variants")).toBe(6);
+    expect(askedCount("give me eight versions")).toBe(6);
   });
 
   it("ignores numbers that aren't counts", () => {

@@ -15,10 +15,15 @@ export const DEFAULT_VARIANTS = 4;
 /** The agent's per-reply cap on image generations. */
 export const MAX_VARIANTS = 6;
 
-const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1, single: 1 };
+// Number words up to twelve, so raising MAX_VARIANTS is enough; clamp() caps them.
+const WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
+  seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  a: 1, an: 1, single: 1,
+};
 const NOUNS = "variants?|versions?|options?|images?|thumbnails?|designs?|takes?|alternatives?|variations?|concepts?|ideas?";
 const ASKED = new RegExp(
-  `\\b(\\d+|one|two|three|four|five|six|a|an|single)\\s+(?:more\\s+|new\\s+|different\\s+|other\\s+)?(?:${NOUNS})\\b`,
+  `\\b(\\d+|${Object.keys(WORDS).join("|")})\\s+(?:more\\s+|new\\s+|different\\s+|other\\s+)?(?:${NOUNS})\\b`,
   "i",
 );
 
